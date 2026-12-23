@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700">
+<rect width="1200" height="700" fill="#f4f6fb"/><rect width="1200" height="190" fill="#312e81"/>
+<text x="60" y="82" font-family="Arial" font-size="52" font-weight="bold" fill="white">DocuClaim AI</text>
+<text x="60" y="128" font-family="Arial" font-size="22" fill="#e0e7ff">Claim folder → verification report with evidence and human review</text>
+<g font-family="Arial" fill="#172033">
+<rect x="60" y="230" width="240" height="130" rx="20" fill="white"/><text x="90" y="285" font-size="42" font-weight="bold">100</text><text x="90" y="322" fill="#667085">Readiness score</text>
+<rect x="330" y="230" width="240" height="130" rx="20" fill="white"/><text x="360" y="285" font-size="42" font-weight="bold">6</text><text x="360" y="322" fill="#667085">Documents verified</text>
+<rect x="600" y="230" width="240" height="130" rx="20" fill="white"/><text x="630" y="285" font-size="42" font-weight="bold">0</text><text x="630" y="322" fill="#667085">Failed checks</text>
+<rect x="870" y="230" width="270" height="130" rx="20" fill="white"/><text x="900" y="285" font-size="42" font-weight="bold">Low</text><text x="900" y="322" fill="#667085">Risk level</text>
+<rect x="60" y="400" width="1080" height="220" rx="20" fill="white"/>
+<text x="95" y="455" font-size="28" font-weight="bold">Verification checklist</text>
+<text x="95" y="505" font-size="21" fill="#087f5b">✓ Claim form, ID, policy, bill, summary and bank details present</text>
+<text x="95" y="550" font-size="21" fill="#087f5b">✓ Name, policy number, dates and amounts consistent</text>
+<text x="95" y="595" font-size="21" fill="#475569">Human reviewer makes the final claim decision.</text>
+</g></svg>

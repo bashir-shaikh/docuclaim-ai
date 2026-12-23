@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: docuclaim-ai
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: DOCUCLAIM_DATA_DIR
+        value: /tmp/docuclaim-data
+      # RapidOCR/ONNX CPU threads. OCR adds ~250 MB of wheels and roughly
+      # 350 MB RSS while running; keep threads low on the free plan.
+      - key: DOCUCLAIM_OCR_THREADS
+        value: "2"
+      - key: DOCUCLAIM_OCR_MAX_PDF_PAGES
+        value: "10"

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+<rect width="1200" height="360" fill="#f4f6fb"/><text x="40" y="48" font-family="Arial" font-size="30" font-weight="bold" fill="#172033">DocuClaim AI Architecture</text>
+<g font-family="Arial" font-size="17" fill="#172033">
+<g><rect x="40" y="110" width="180" height="110" rx="18" fill="#e0e7ff"/><text x="65" y="155" font-weight="bold">Claim folder</text><text x="65" y="185">PDF / image upload</text><text x="65" y="208">or synthetic sample</text></g>
+<g><rect x="270" y="110" width="180" height="110" rx="18" fill="#cffafe"/><text x="300" y="155" font-weight="bold">Extraction</text><text x="300" y="185">Embedded PDF text</text><text x="300" y="208">OCR adapter</text></g>
+<g><rect x="500" y="110" width="190" height="110" rx="18" fill="#dcfce7"/><text x="525" y="155" font-weight="bold">Document AI</text><text x="525" y="185">Classification</text><text x="525" y="208">Fields + confidence</text></g>
+<g><rect x="740" y="110" width="190" height="110" rx="18" fill="#fef3c7"/><text x="765" y="155" font-weight="bold">Verification</text><text x="765" y="185">Missing / mismatch</text><text x="765" y="208">Expiry / risk signals</text></g>
+<g><rect x="980" y="110" width="180" height="110" rx="18" fill="#ffe4e6"/><text x="1005" y="155" font-weight="bold">Human review</text><text x="1005" y="185">Approve / correct</text><text x="1005" y="208">Report + audit log</text></g>
+</g><g stroke="#4f46e5" stroke-width="4"><path d="M220 165h45"/><path d="M450 165h45"/><path d="M690 165h45"/><path d="M930 165h45"/></g>
+<text x="40" y="290" font-family="Arial" font-size="18" fill="#475569">FastAPI + SQLite · Masked sensitive fields · No AI final claim decision · Synthetic demo data</text>
+</svg>

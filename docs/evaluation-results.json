@@ -1,0 +1,56 @@
+{
+  "dataset": "20 labelled synthetic claim folders (clean, missing, mismatch, expired, arithmetic; 4 each)",
+  "document_count": 113,
+  "document_classification_accuracy": 1.0,
+  "field_extraction_accuracy": 1.0,
+  "field_checks": 100,
+  "missing_detection": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "true_positive": 8,
+    "false_positive": 0,
+    "false_negative": 0
+  },
+  "inconsistency_detection": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "true_positive": 24,
+    "false_positive": 0,
+    "false_negative": 0
+  },
+  "human_review_rate": 0.85,
+  "average_latency_ms": 2.36,
+  "ocr": {
+    "available": true,
+    "engine": "rapidocr_onnx",
+    "dataset": "7 synthetic image documents (3 clean renders, 3 degraded scans, 1 image-only scanned PDF)",
+    "document_count": 7,
+    "document_classification_accuracy": 1.0,
+    "field_extraction_accuracy": 1.0,
+    "field_checks": 28,
+    "mean_ocr_confidence": 0.9894,
+    "average_latency_ms_per_document": 1354.4,
+    "per_variant": {
+      "clean": {
+        "documents": 3,
+        "classification_correct": 3,
+        "fields": 12,
+        "fields_correct": 12
+      },
+      "degraded": {
+        "documents": 3,
+        "classification_correct": 3,
+        "fields": 12,
+        "fields_correct": 12
+      },
+      "scanned_pdf": {
+        "documents": 1,
+        "classification_correct": 1,
+        "fields": 4,
+        "fields_correct": 4
+      }
+    },
+    "limitations": "Synthetic rendered documents only (one font/layout family). Does not measure real insurer scans, handwriting, stamps, skew beyond 1.5 degrees, or low-resolution phone photos."
+  },
+  "limitations": "Synthetic documents only: embedded-text PDFs plus rendered image scans. Does not measure real insurer layouts/scans, handwriting, or fraud-detection accuracy."
+}

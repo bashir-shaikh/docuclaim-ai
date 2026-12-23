@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocuClaim AI — Claim Document Verification</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="hero">
+  <div>
+    <p class="eyebrow">INSURANCE DOCUMENT AI</p>
+    <h1>DocuClaim AI</h1>
+    <p class="subtitle">A folder of claim documents becomes a structured verification report in minutes — with confidence scores, evidence and human review.</p>
+    <div class="hero-actions">
+      <a href="#samples" class="button primary">Try sample claim</a>
+      <a href="#upload" class="button ghost">Upload documents</a>
+    </div>
+  </div>
+  <div class="hero-card">
+    <strong>Human decides. AI prepares evidence.</strong>
+    <span>No final claim approval or rejection by AI.</span>
+    <span id="ocrStatus">Checking OCR status…</span>
+  </div>
+</header>
+
+<main>
+  <section class="stats" id="stats"></section>
+
+  <section id="samples" class="panel">
+    <div class="section-head"><div><h2>One-click synthetic claim folders</h2><p>Fictional data only. Test clean, missing, mismatched and risky folders.</p></div></div>
+    <div id="sampleGrid" class="grid"></div>
+  </section>
+
+  <section id="upload" class="panel">
+    <h2>Upload claim documents</h2>
+    <p>PDF, PNG, JPG or WebP · maximum 10 files · 5 MB each. Sensitive account/ID numbers are masked.</p>
+    <form id="uploadForm">
+      <input id="titleInput" value="Uploaded claim folder" aria-label="Claim title">
+      <label class="dropzone">
+        <input id="fileInput" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp">
+        <span>Choose claim documents</span><small id="fileSummary">No files selected</small>
+      </label>
+      <button class="button primary" type="submit">Verify documents</button>
+    </form>
+    <p id="message" role="status"></p>
+  </section>
+
+  <section class="panel">
+    <div class="section-head"><div><h2>Claim folders</h2><p>Review queue and previous analyses.</p></div>
+    <button class="button ghost dark" id="refreshBtn">Refresh</button></div>
+    <div id="claimList" class="claim-list"></div>
+  </section>
+
+  <section id="detail" class="panel hidden"></section>
+
+  <section class="panel">
+    <h2>Evaluation</h2>
+    <p>Measured on labelled synthetic folders. Synthetic metrics show pipeline behaviour, not real-world insurance accuracy.</p>
+    <div id="evaluation" class="grid"></div>
+  </section>
+</main>
+<footer>DocuClaim AI · Synthetic demo · Tamper items are risk signals, not proof of fraud.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
