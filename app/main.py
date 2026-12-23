@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,6 +23,17 @@ app = FastAPI(title="DocuClaim AI", version="1.0.0",
 store = ClaimStore()
 STATIC_DIR = BASE_DIR / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Always return a readable JSON detail (never a blank frontend error)."""
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Server error while processing this request. "
+                           "Please wait a few seconds and retry; if it repeats, "
+                           "try fewer or smaller documents."},
+    )
 
 
 class FieldReview(BaseModel):
@@ -91,12 +103,16 @@ async def analyze_upload(files: list[UploadFile] = File(...), title: str = "Uplo
             raise HTTPException(415, f"Unsupported file type: {filename}")
         data = await upload.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES:
-            raise HTTPException(413, f"File too large: {filename}")
+            raise HTTPException(413, f"File too large: {filename} (maximum {MAX_FILE_BYTES // (1024 * 1024)} MB per file)")
         if not validate_magic(filename, data):
             raise HTTPException(415, f"File content does not match extension: {filename}")
-        raw_documents.append(extract_document(filename, data))
-    payload = analyze_documents(raw_documents, title[:120], "upload")
-    return store.create(payload)
+        # OCR/extraction is CPU-heavy sync work. Running it inline in this
+        # async endpoint blocked the event loop, starved /api/health during
+        # OCR and contributed to Render health-check timeouts/restarts.
+        raw_documents.append(await asyncio.to_thread(extract_document, filename, data))
+        del data
+    payload = await asyncio.to_thread(analyze_documents, raw_documents, title[:120], "upload")
+    return await asyncio.to_thread(store.create, payload)
 
 
 @app.get("/api/claims")

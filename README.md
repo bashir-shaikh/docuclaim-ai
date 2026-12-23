@@ -4,6 +4,11 @@ DocuClaim AI turns a folder of insurance claim documents into a structured verif
 
 > **Guardrail:** DocuClaim AI does **not** approve or reject a claim. It prepares evidence; a human reviewer makes the final decision.
 
+**Live demo:** https://docuclaim-ai.onrender.com/  
+**GitHub:** https://github.com/bashir-shaikh/docuclaim-ai
+
+> Free-tier note: the Render free instance (512 MB RAM, 0.15 CPU) can take a minute or more to wake from cold start, and the first OCR document also loads the OCR models. Claim data on the public demo is stored in ephemeral SQLite under `/tmp` and can reset on restart/redeploy — do not upload real personal documents to the public demo.
+
 ![Dashboard preview](docs/dashboard-preview.svg)
 
 ## Why this project matters
@@ -44,7 +49,7 @@ All sample people and numbers are fictional.
 - Embedded-PDF text extraction with `pypdf`
 - **Real local OCR** for uploaded images and image-only (scanned) PDF pages: RapidOCR PP-OCR models on ONNX Runtime (CPU, models bundled in the wheel — no API key, no cloud OCR, no model download)
 - Per-line OCR confidence and bounding-box evidence (masked before storage); field confidence tracks measured OCR confidence
-- OCR label repair (e.g. `AdmissionDate:` → `Admission Date:`) and small-scan upscaling
+- OCR label repair (e.g. `AdmissionDate:` → `Admission Date:`), large-image downscaling and small-scan upscaling
 - Honest OCR fallback: if OCR is unavailable/fails or finds no text, nothing is invented; the document is flagged for human review
 - Structured field extraction with confidence scores and evidence:
   - Claimant name, date of birth, policy number, claim number
@@ -110,7 +115,7 @@ HTML / PDF / JSON verification report
 - **Document processing:** pypdf, Pillow, RapidOCR + ONNX Runtime (local OCR), ReportLab
 - **Reports:** ReportLab PDF + printable HTML + JSON
 - **Tests:** pytest + FastAPI TestClient
-- **Deployment readiness:** Dockerfile and `render.yaml` included; not deployed yet
+- **Deployment:** Render free web service from `render.yaml` (Dockerfile also included)
 
 ## Run locally
 
@@ -147,9 +152,10 @@ OCR is included in `requirements.txt` and runs fully locally:
 
 - **Engine:** RapidOCR (PP-OCR detection/recognition models) on ONNX Runtime, CPU only. Models ship inside the wheel, so there is no API key, cloud call or runtime model download. Tesseract + `pytesseract` is still honoured as a fallback if already installed on the host.
 - **Images:** PNG/JPG/WebP uploads are OCR'd with per-line confidence and bounding boxes.
-- **Scanned PDFs:** pages without embedded text have their embedded page image extracted with `pypdf` and OCR'd (up to `DOCUCLAIM_OCR_MAX_PDF_PAGES`, default 10). Mixed PDFs use embedded text where present and OCR only on scanned pages.
+- **Scanned PDFs:** pages without embedded text have their largest embedded page image extracted with `pypdf` and OCR'd (up to `DOCUCLAIM_OCR_MAX_PDF_PAGES`, default 3 on the free tier). Mixed PDFs use embedded text where present and OCR only on scanned pages.
 - **Fallback:** if OCR is disabled (`DOCUCLAIM_OCR_ENABLED=false`), unavailable, fails, or finds no readable text, the document is flagged for human review and no text is invented. Low mean OCR confidence also raises a review warning.
-- **Cost:** the OCR stack adds roughly 250 MB of installed wheels (OpenCV headless, ONNX Runtime, NumPy, RapidOCR models) and about 350 MB RSS while running; measured latency is ~1.4 s per synthetic document on CPU with `DOCUCLAIM_OCR_THREADS=2`. Keep this in mind on small free-tier instances.
+- **Free-tier limits (important):** Render free provides only 512 MB RAM and 0.15 CPU. The original OCR settings (2 threads, 2000 px max side, angle classifier on) exceeded 512 MB during a live upload and the instance was OOM-killed, followed by health-check timeouts/restarts. OCR is therefore constrained by default: `DOCUCLAIM_OCR_THREADS=1`, `DOCUCLAIM_OCR_MAX_SIDE_LEN=1280`, angle classification off, small detection/recognition batches, large images downscaled before OCR, images above 8000 px side / 20 megapixels flagged for human review instead of decoded, and at most 3 scanned PDF pages OCR'd per document. RapidOCR runs in an isolated worker subprocess with a 180 s timeout (`DOCUCLAIM_OCR_TIMEOUT_SECONDS`), so an OCR timeout/memory failure flags that document for human review instead of taking the web service and `/api/health` down. Upload extraction runs in a threadpool so health checks stay responsive during OCR.
+- **Cost/latency:** the OCR stack adds roughly 250 MB of installed wheels (OpenCV headless, ONNX Runtime, NumPy, RapidOCR models). Locally under 1-thread constrained settings, a synthetic hospital-bill image OCR'd in ~0.9 s warm (~2.5-3.7 s including worker/model load) with peak process-tree RSS ~387 MB. On Render free (0.15 CPU) expect much slower OCR and cold starts; upload one document first to wake the service.
 - `/api/health` reports the active OCR engine and package versions honestly.
 
 ## API
@@ -204,8 +210,8 @@ Dataset: **7 synthetic image documents** — 3 clean renders, 3 degraded scans (
 | Engine | RapidOCR PP-OCR on ONNX Runtime (local CPU) |
 | Document classification accuracy | 100% (7/7) |
 | Field extraction accuracy | 100% (28/28 field checks) |
-| Mean OCR line confidence | 98.9% |
-| Average latency | ~1354 ms per document |
+| Mean OCR line confidence | 99.1% |
+| Average latency | ~1144 ms per document (1-thread constrained settings) |
 
 **Honest limitation:** all evaluation documents are synthetic and generated for this project (one font/layout family). The metrics prove the pipeline and regression behaviour; they do **not** prove real-world insurer accuracy, real scan/photo OCR quality, handwriting recognition or fraud-detection performance. Real deployment would need labelled documents from actual layouts, privacy review and human-labelled validation.
 
@@ -231,7 +237,7 @@ Dataset: **7 synthetic image documents** — 3 clean renders, 3 degraded scans (
 - OCR is tuned for printed English documents; handwriting, stamps, heavy skew and low-resolution phone photos will degrade accuracy and should be caught by confidence/review flags.
 - SQLite is suitable for local/demo use; production should use managed Postgres, object storage, authentication, role-based access and encryption.
 - No real insurer policy rules are encoded; required-document rules are a demo template.
-- Public deployment storage may be ephemeral depending on host.
+- Public demo storage is ephemeral SQLite under `/tmp` on Render free and can reset on restart/redeploy; do not upload real personal documents to the public demo.
 
 ## Future improvements
 

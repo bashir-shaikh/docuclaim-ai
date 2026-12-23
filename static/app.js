@@ -3,13 +3,39 @@ const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;
 let currentClaim = null;
 
 async function api(path, options = {}) {
-  const response = await fetch(path, options);
+  const {timeoutMs = 60000, ...fetchOptions} = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetch(path, {...fetchOptions, signal: controller.signal});
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("Request timed out. The free server may be waking up or OCR is still busy — wait a few seconds and retry, ideally with fewer or smaller documents.");
+    }
+    throw new Error("Network error: could not reach the server. It may be restarting after a cold start — wait a few seconds and retry.");
+  } finally {
+    clearTimeout(timer);
+  }
   if (!response.ok) {
-    let detail = response.statusText;
-    try { detail = (await response.json()).detail || detail; } catch {}
+    let detail = "";
+    try {
+      const body = await response.json();
+      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || "");
+    } catch {}
+    if (!detail) {
+      detail = response.status === 502 || response.status === 503 || response.status === 504
+        ? "Server is temporarily unavailable (it may be waking up or restarting). Wait a few seconds and retry; if uploading, try one smaller document first."
+        : `Request failed with status ${response.status}${response.statusText ? ` (${response.statusText})` : ""}. Please retry.`;
+    }
     throw new Error(detail);
   }
   return response.status === 204 ? null : response.json();
+}
+
+function errorMessage(error) {
+  const message = error && error.message ? String(error.message).trim() : "";
+  return `Error: ${message || "Something went wrong. Please wait a few seconds and retry."}`;
 }
 
 async function loadHealth() {
@@ -46,11 +72,13 @@ async function loadSamples() {
 }
 
 async function analyzeSample(id) {
-  setMessage("Analyzing synthetic claim folder…");
-  const claim = await api(`/api/samples/${id}/analyze`, {method: "POST"});
-  await refresh();
-  renderDetail(claim);
-  setMessage("Sample analysis complete.");
+  setMessage("Analyzing synthetic claim folder… (free server may take a while to wake)");
+  try {
+    const claim = await api(`/api/samples/${id}/analyze`, {method: "POST", timeoutMs: 180000});
+    await refresh();
+    renderDetail(claim);
+    setMessage("Sample analysis complete.");
+  } catch (error) { setMessage(errorMessage(error)); }
 }
 
 async function loadClaims() {
@@ -154,12 +182,12 @@ $("uploadForm").addEventListener("submit", async e => {
   if (!files.length) return setMessage("Choose at least one document.");
   const form = new FormData();
   [...files].forEach(file => form.append("files", file));
-  setMessage("Verifying documents…");
+  setMessage("Verifying documents… OCR on the free server can take a minute or more for the first document; please keep this tab open.");
   try {
-    const claim = await api(`/api/claims/analyze?title=${encodeURIComponent($("titleInput").value)}`, {method: "POST", body: form});
+    const claim = await api(`/api/claims/analyze?title=${encodeURIComponent($("titleInput").value)}`, {method: "POST", body: form, timeoutMs: 300000});
     await refresh(); renderDetail(claim); setMessage("Verification complete.");
-  } catch (error) { setMessage(`Error: ${error.message}`); }
+  } catch (error) { setMessage(errorMessage(error)); }
 });
 $("refreshBtn").addEventListener("click", refresh);
 
-Promise.all([loadHealth(), loadSamples(), refresh()]).catch(error => setMessage(`Error: ${error.message}`));
+Promise.all([loadHealth(), loadSamples(), refresh()]).catch(error => setMessage(errorMessage(error)));

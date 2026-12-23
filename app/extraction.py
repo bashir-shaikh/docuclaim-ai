@@ -7,13 +7,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .ocr import OcrResult, OcrUnavailable, ocr_status, run_ocr
+from .ocr import (OCR_MAX_SIDE_LEN, OcrResult, OcrTooLarge, OcrUnavailable,
+                  check_image_budget, ocr_status, run_ocr)
 from .security import mask_text, safe_filename
 
 __all__ = ["RawDocument", "extract_document", "ocr_status"]
 
-# Cap OCR work per PDF so one upload cannot monopolise the CPU.
-MAX_OCR_PDF_PAGES = max(1, int(os.getenv("DOCUCLAIM_OCR_MAX_PDF_PAGES", "10")))
+# Cap OCR work per PDF so one upload cannot monopolise a 0.15-CPU free
+# instance (512 MB RAM). Remaining scanned pages are flagged for review.
+MAX_OCR_PDF_PAGES = max(1, min(10, int(os.getenv("DOCUCLAIM_OCR_MAX_PDF_PAGES", "3"))))
 LOW_OCR_CONFIDENCE = 0.75
 
 
@@ -79,13 +81,27 @@ def _extract_image(filename: str, data: bytes, digest: str) -> RawDocument:
         from PIL import Image
 
         with Image.open(io.BytesIO(data)) as image:
-            image.load()
             metadata = {"image_format": image.format, "width": image.width, "height": image.height}
+            # Guard on header dimensions before decoding pixels into memory.
+            # JPEGs can be draft-decoded small; other huge images are flagged
+            # for human review instead of risking an OOM kill of the service.
+            try:
+                check_image_budget(image.width, image.height)
+            except OcrTooLarge as exc:
+                if image.format == "JPEG":
+                    image.draft("RGB", (OCR_MAX_SIDE_LEN, OCR_MAX_SIDE_LEN))
+                else:
+                    return RawDocument(filename, [""], "ocr_too_large", digest, metadata,
+                                       [f"{exc} Image text was not extracted or invented."])
+            image.load()
+            metadata["decoded_width"] = image.width
+            metadata["decoded_height"] = image.height
             try:
                 result = run_ocr(image)
             except OcrUnavailable as exc:
                 return RawDocument(
-                    filename, [""], "ocr_unavailable", digest, metadata,
+                    filename, [""], "ocr_too_large" if isinstance(exc, OcrTooLarge) else "ocr_unavailable",
+                    digest, metadata,
                     [f"{exc} Image text was not extracted or invented. Human review required."],
                 )
             except Exception as exc:  # OCR crash must become a review flag
@@ -115,7 +131,9 @@ def _page_images(page: Any) -> list[Any]:
     except Exception:
         return []
     # Largest first: the page scan, not logos/stamps.
-    return sorted(images, key=lambda im: im.width * im.height, reverse=True)[:3]
+    # One page scan per page only: extra embedded images multiply OCR
+    # memory/time on a free instance and are usually logos/stamps.
+    return sorted(images, key=lambda im: im.width * im.height, reverse=True)[:1]
 
 
 def _extract_pdf(filename: str, data: bytes, digest: str) -> RawDocument:

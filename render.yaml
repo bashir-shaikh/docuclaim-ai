@@ -9,9 +9,22 @@ services:
     envVars:
       - key: DOCUCLAIM_DATA_DIR
         value: /tmp/docuclaim-data
-      # RapidOCR/ONNX CPU threads. OCR adds ~250 MB of wheels and roughly
-      # 350 MB RSS while running; keep threads low on the free plan.
+      # Render free = 512 MB RAM / 0.15 CPU. The original OCR settings
+      # (2 threads, 2000px, angle classifier) OOM-killed the instance.
+      # Keep OCR strictly constrained; it runs in an isolated worker.
       - key: DOCUCLAIM_OCR_THREADS
-        value: "2"
+        value: "1"
+      - key: DOCUCLAIM_OCR_MAX_SIDE_LEN
+        value: "1280"
       - key: DOCUCLAIM_OCR_MAX_PDF_PAGES
-        value: "10"
+        value: "3"
+      - key: DOCUCLAIM_OCR_TIMEOUT_SECONDS
+        value: "180"
+      - key: DOCUCLAIM_OCR_WORKER
+        value: "true"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"
