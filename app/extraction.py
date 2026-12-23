@@ -15,7 +15,7 @@ __all__ = ["RawDocument", "extract_document", "ocr_status"]
 
 # Cap OCR work per PDF so one upload cannot monopolise a 0.15-CPU free
 # instance (512 MB RAM). Remaining scanned pages are flagged for review.
-MAX_OCR_PDF_PAGES = max(1, min(10, int(os.getenv("DOCUCLAIM_OCR_MAX_PDF_PAGES", "3"))))
+MAX_OCR_PDF_PAGES = max(1, min(10, int(os.getenv("DOCUCLAIM_OCR_MAX_PDF_PAGES", "2"))))
 LOW_OCR_CONFIDENCE = 0.75
 
 

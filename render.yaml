@@ -11,17 +11,21 @@ services:
         value: /tmp/docuclaim-data
       # Render free = 512 MB RAM / 0.15 CPU. The original OCR settings
       # (2 threads, 2000px, angle classifier) OOM-killed the instance.
-      # Keep OCR strictly constrained; it runs in an isolated worker.
+      # Keep OCR strictly constrained and IN-PROCESS: a worker subprocess
+      # duplicated Python/model memory and OOM-killed again (peak >512 MB).
+      # Measured repeated-upload peak in-process: ~309 MB (dense photo).
       - key: DOCUCLAIM_OCR_THREADS
         value: "1"
       - key: DOCUCLAIM_OCR_MAX_SIDE_LEN
         value: "1280"
       - key: DOCUCLAIM_OCR_MAX_PDF_PAGES
-        value: "3"
+        value: "2"
       - key: DOCUCLAIM_OCR_TIMEOUT_SECONDS
         value: "180"
       - key: DOCUCLAIM_OCR_WORKER
-        value: "true"
+        value: "false"
+      - key: DOCUCLAIM_OCR_DET_LIMIT_SIDE_LEN
+        value: "640"
       - key: OMP_NUM_THREADS
         value: "1"
       - key: OPENBLAS_NUM_THREADS

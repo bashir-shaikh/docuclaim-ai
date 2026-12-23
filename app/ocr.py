@@ -11,12 +11,17 @@ OOM-killed at >512 MB with the original settings):
 - 1 OCR thread, 1280 px max side, angle classifier off, small det/rec batches.
 - Images are downscaled before OCR; huge images are rejected for human review
   instead of being decoded into memory.
-- RapidOCR runs in a restartable worker subprocess with a hard timeout, so an
-  OCR OOM/timeout kills only the worker, never the web process/health checks.
+- RapidOCR runs IN-PROCESS by default: measured total process-tree peak on
+  repeated uploads was ~455-467 MB in-process vs ~562-577 MB with a separate
+  worker subprocess (web + worker duplicate Python/numpy/cv2/model memory),
+  which OOM-killed the 512 MB instance a second time. The worker remains
+  available via DOCUCLAIM_OCR_WORKER=true for larger hosts.
 """
 from __future__ import annotations
 
 import atexit
+import ctypes
+import gc
 import importlib.metadata
 import importlib.util
 import multiprocessing as mp
@@ -47,10 +52,11 @@ OCR_THREADS = _env_int("DOCUCLAIM_OCR_THREADS", 1, 1, 4)
 OCR_MAX_SIDE_LEN = _env_int("DOCUCLAIM_OCR_MAX_SIDE_LEN", 1280, 800, 1600)
 OCR_MIN_SIDE_TARGET = _env_int("DOCUCLAIM_OCR_MIN_SIDE_TARGET", OCR_MAX_SIDE_LEN, 640, OCR_MAX_SIDE_LEN)
 OCR_TIMEOUT_SECONDS = _env_int("DOCUCLAIM_OCR_TIMEOUT_SECONDS", 180, 15, 600)
-OCR_WORKER_ENABLED = os.getenv("DOCUCLAIM_OCR_WORKER", "true").lower() not in {"0", "false", "no"}
+OCR_WORKER_ENABLED = os.getenv("DOCUCLAIM_OCR_WORKER", "false").lower() not in {"0", "false", "no"}
 # Reject (for human review) images whose decoded size could OOM a 512 MB box.
-OCR_MAX_IMAGE_PIXELS = _env_int("DOCUCLAIM_OCR_MAX_IMAGE_PIXELS", 20_000_000, 1_000_000, 60_000_000)
-OCR_MAX_IMAGE_SIDE = _env_int("DOCUCLAIM_OCR_MAX_IMAGE_SIDE", 8000, 2000, 20000)
+OCR_MAX_IMAGE_PIXELS = _env_int("DOCUCLAIM_OCR_MAX_IMAGE_PIXELS", 12_000_000, 1_000_000, 60_000_000)
+OCR_MAX_IMAGE_SIDE = _env_int("DOCUCLAIM_OCR_MAX_IMAGE_SIDE", 6000, 2000, 20000)
+OCR_DET_LIMIT_SIDE_LEN = _env_int("DOCUCLAIM_OCR_DET_LIMIT_SIDE_LEN", 640, 320, 1280)
 
 
 class OcrUnavailable(RuntimeError):
@@ -114,7 +120,8 @@ def ocr_status() -> dict[str, Any]:
     elif rapid:
         engine, available = "rapidocr_onnx", True
         note = ("Local RapidOCR (PP-OCR ONNX models, CPU) runs on uploaded images and "
-                "image-only PDF pages in an isolated worker. No API key or cloud OCR is used.")
+                "image-only PDF pages in-process (a worker subprocess exceeds 512 MB). "
+                "No API key or cloud OCR is used.")
     elif tesseract:
         engine, available = "tesseract", True
         note = "Tesseract OCR fallback is installed on this host."
@@ -134,6 +141,7 @@ def ocr_status() -> dict[str, Any]:
         "max_side_len": OCR_MAX_SIDE_LEN,
         "timeout_seconds": OCR_TIMEOUT_SECONDS,
         "worker_isolated": bool(OCR_WORKER_ENABLED and rapid),
+        "det_limit_side_len": OCR_DET_LIMIT_SIDE_LEN,
         "max_image_pixels": OCR_MAX_IMAGE_PIXELS,
         "note": note,
     }
@@ -148,7 +156,11 @@ def _rapidocr_params() -> dict[str, Any]:
         # claim documents are upright scans, so skip it (upside-down pages go
         # to human review via low/empty OCR instead of crashing the box).
         "Global.use_cls": False,
-        "Det.limit_side_len": 640,
+        "Det.limit_side_len": OCR_DET_LIMIT_SIDE_LEN,
+        # Default limit_type=min UPSCALES small images to the limit and runs
+        # detection at full image size; max caps the det input tensor, the
+        # main transient-memory driver on dense documents.
+        "Det.limit_type": "max",
         "Rec.rec_batch_num": 1,
         "EngineConfig.onnxruntime.intra_op_num_threads": OCR_THREADS,
         "EngineConfig.onnxruntime.inter_op_num_threads": 1,
@@ -394,6 +406,18 @@ def _run_rapidocr_worker(prepared: Any) -> list[OcrLine]:
 atexit.register(_stop_worker)
 
 
+_ocr_gate = threading.Lock()
+
+
+def _release_memory() -> None:
+    """Return freed OCR arenas to the OS so repeated uploads don't grow RSS."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
 def run_ocr(image: Any) -> OcrResult:
     """OCR a PIL image locally. Raises OcrUnavailable if no engine can run."""
     if not OCR_ENABLED:
@@ -401,8 +425,20 @@ def run_ocr(image: Any) -> OcrResult:
     started = time.perf_counter()
     prepared = prepare_ocr_image(image)  # raises OcrTooLarge before heavy work
     if _rapidocr_installed():
-        lines = (_run_rapidocr_worker(prepared) if OCR_WORKER_ENABLED
-                 else _run_rapidocr_inprocess(prepared))
+        # One OCR at a time: concurrent inference doubles transient tensors.
+        # A second upload queues here (health stays responsive via threadpool)
+        # instead of OOM-killing the instance.
+        if not _ocr_gate.acquire(timeout=OCR_TIMEOUT_SECONDS):
+            raise OcrUnavailable(
+                "OCR is busy with another document on this small instance; "
+                "please retry in a minute. Document flagged for human review.")
+        try:
+            lines = (_run_rapidocr_worker(prepared) if OCR_WORKER_ENABLED
+                     else _run_rapidocr_inprocess(prepared))
+        finally:
+            _ocr_gate.release()
+            del prepared
+            _release_memory()
         return OcrResult("\n".join(line.text for line in lines), lines,
                          "rapidocr_onnx", round((time.perf_counter() - started) * 1000, 1))
     if _tesseract_installed():

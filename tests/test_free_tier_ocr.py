@@ -37,7 +37,7 @@ def test_huge_image_is_flagged_without_ocr(monkeypatch):
 
     monkeypatch.setattr(extraction, "run_ocr", must_not_run)
     buffer = io.BytesIO()
-    Image.new("RGB", (8001, 20), "white").save(buffer, format="PNG")
+    Image.new("RGB", (6001, 20), "white").save(buffer, format="PNG")
     raw = extract_document("huge.png", buffer.getvalue())
     assert raw.extraction_method == "ocr_too_large"
     assert raw.text == ""
@@ -91,8 +91,16 @@ def test_render_free_tier_ocr_limits():
     render = (ROOT / "render.yaml").read_text()
     assert 'DOCUCLAIM_OCR_THREADS\n        value: "1"' in render
     assert 'DOCUCLAIM_OCR_MAX_SIDE_LEN\n        value: "1280"' in render
-    assert 'DOCUCLAIM_OCR_MAX_PDF_PAGES\n        value: "3"' in render
+    assert 'DOCUCLAIM_OCR_MAX_PDF_PAGES\n        value: "2"' in render
+    # Worker subprocess duplicated memory and OOM-killed a second time.
+    assert 'DOCUCLAIM_OCR_WORKER\n        value: "false"' in render
+    assert 'DOCUCLAIM_OCR_DET_LIMIT_SIDE_LEN\n        value: "640"' in render
     assert ocr.OCR_THREADS == 1
+    assert ocr.OCR_WORKER_ENABLED is False
+    params = ocr._rapidocr_params()
+    assert params["Det.limit_type"] == "max"  # default "min" = full-size det
+    assert params["Det.limit_side_len"] == 640
+    assert ocr.OCR_MAX_IMAGE_PIXELS == 12_000_000
 
 
 def test_health_responsive_during_slow_extraction(monkeypatch):
@@ -127,3 +135,30 @@ def test_health_responsive_during_slow_extraction(monkeypatch):
             await http.delete(f"/api/claims/{response.json()['id']}")
 
     asyncio.run(scenario())
+
+
+def test_ocr_gate_serialises_and_releases(monkeypatch):
+    """Concurrent OCR must queue on the gate, not run inference in parallel."""
+    import threading
+
+    monkeypatch.setattr(ocr, "_rapidocr_installed", lambda: True)
+    active = []
+    peak = [0]
+
+    def fake_inprocess(prepared):
+        active.append(1)
+        peak[0] = max(peak[0], len(active))
+        time.sleep(0.3)
+        active.pop()
+        return [ocr.OcrLine("Hospital Bill", 0.99, [])]
+
+    monkeypatch.setattr(ocr, "_run_rapidocr_inprocess", fake_inprocess)
+    image = Image.new("RGB", (800, 600), "white")
+    threads = [threading.Thread(target=ocr.run_ocr, args=(image,))
+               for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert peak[0] == 1
+    assert not ocr._ocr_gate.locked()
