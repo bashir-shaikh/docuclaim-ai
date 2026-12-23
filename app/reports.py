@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import io
+import re
 from typing import Any
 
 
@@ -27,7 +28,7 @@ def report_html(claim: dict[str, Any], audit: list[dict[str, Any]]) -> str:
         f"<li>{esc(a['created_at'])} — <b>{esc(a['action'])}</b>: {esc(a['details'])}</li>" for a in audit)
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>DocuClaim Verification Report</title>
 <style>body{{font-family:Arial,sans-serif;margin:40px;color:#172033}}table{{width:100%;border-collapse:collapse;margin:14px 0 28px}}
-th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top}}th{{background:#eef2ff}}
+th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top;overflow-wrap:anywhere;word-break:break-word}}th{{background:#eef2ff}}
 .pass{{color:#087f5b;font-weight:bold}}.fail{{color:#c92a2a;font-weight:bold}}.needs_review{{color:#e67700;font-weight:bold}}
 .summary{{background:#f6f8ff;border:1px solid #dbe4ff;padding:16px;border-radius:12px}}@media print{{button{{display:none}}}}</style></head>
 <body><button onclick="window.print()">Print / Save PDF</button>
@@ -42,43 +43,122 @@ th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top}}
 </body></html>"""
 
 
+
+def _pdf_text(value: Any) -> str:
+    """Escape ReportLab paragraph markup.
+
+    Long unbroken filenames/identifiers are handled by splitLongWords=1 in
+    the cell styles below, so they wrap inside their column instead of
+    clipping or overlapping neighbouring columns.
+    """
+    return html.escape(str(value))
+
 def report_pdf(claim: dict[str, Any], audit: list[dict[str, Any]]) -> bytes:
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from reportlab.lib import colors
+    from reportlab.lib.enums import TA_LEFT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, title="DocuClaim Verification Report")
+    # Explicit margins: table widths below sum to the available text width.
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A4, title="DocuClaim Verification Report",
+        leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=16 * mm,
+    )
+    available = doc.width
     styles = getSampleStyleSheet()
-    story = [
+    cell = ParagraphStyle("DocuClaimCell", parent=styles["Normal"], fontSize=8,
+                          leading=10.5, alignment=TA_LEFT, spaceAfter=0,
+                          splitLongWords=1, wordWrap="LTR")
+    cell_small = ParagraphStyle("DocuClaimCellSmall", parent=cell, fontSize=7.5, leading=9.5)
+    header = ParagraphStyle("DocuClaimHeader", parent=cell, fontName="Helvetica-Bold")
+    body = ParagraphStyle("DocuClaimBody", parent=styles["Normal"], fontSize=9.5, leading=13,
+                          splitLongWords=1, wordWrap="LTR")
+
+    def para(value: Any, style: ParagraphStyle = cell) -> Paragraph:
+        return Paragraph(_pdf_text(value), style)
+
+    def make_table(rows: list[list[Any]], fractions: list[float]) -> Table:
+        widths = [available * fraction for fraction in fractions]
+        # Header cells and every data cell are Paragraphs so text wraps
+        # within its column; raw strings do not wrap in ReportLab tables.
+        wrapped = [[para(value, header) if row_index == 0 else para(value, cell_small)
+                    for value in row] for row_index, row in enumerate(rows)]
+        table = Table(wrapped, colWidths=widths, repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2ff")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#b8c2d4")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+             [colors.white, colors.HexColor("#f8faff")]),
+        ]))
+        return table
+
+    story: list[Any] = [
         Paragraph("DocuClaim AI Verification Report", styles["Title"]),
-        Paragraph(f"{claim['title']} | Folder {claim['id']}", styles["Normal"]),
+        para(f"{claim['title']} | Folder {claim['id']}", body),
         Spacer(1, 10),
-        Paragraph(f"Readiness: {claim['readiness_score']}/100 | Risk: {claim['risk_level']} | Status: {claim['status']}", styles["Heading3"]),
-        Paragraph(claim["summary"]["ai_decision"], styles["Normal"]),
+        para(f"Readiness: {claim['readiness_score']}/100 | Risk: {claim['risk_level']} | "
+             f"Status: {claim['status']}", styles["Heading3"]),
+        para(claim["summary"]["ai_decision"], body),
         Spacer(1, 14), Paragraph("Documents", styles["Heading2"]),
     ]
-    table_data = [["File", "Type", "Confidence", "Extraction"]] + [
-        [d["filename"], d["doc_type_label"], f"{d['classification_confidence']:.0%}", d["extraction_method"]]
-        for d in claim["documents"]]
-    table = Table(table_data, repeatRows=1)
-    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2ff")),
-                               ("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 8)]))
-    story += [table, Spacer(1, 14), Paragraph("Verification checklist", styles["Heading2"])]
-    check_data = [["Check", "Status", "Reason"]] + [
-        [Paragraph(c["title"], styles["Normal"]), c["status"], Paragraph(c["reason"], styles["Normal"])]
-        for c in claim["checks"]]
-    check_table = Table(check_data, repeatRows=1, colWidths=[170, 80, 250])
-    check_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2ff")),
-                                     ("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 8)]))
-    story += [check_table, Spacer(1, 14), Paragraph("Extracted fields", styles["Heading2"])]
-    for f in claim["fields"]:
-        story.append(Paragraph(
-            f"{f['label']}: {f.get('corrected_value') or f['display_value']} "
-            f"({f['confidence']:.0%}, {f['evidence']['filename']} p.{f['evidence']['page']})", styles["Normal"]))
+    story.append(make_table(
+        [["File", "Type", "Confidence", "Extraction"]] + [
+            [d["filename"], d["doc_type_label"],
+             f"{d['classification_confidence']:.0%}", d["extraction_method"]]
+            for d in claim["documents"]],
+        [0.34, 0.22, 0.14, 0.30],
+    ))
+
+    story += [Spacer(1, 14), Paragraph("Extracted fields with evidence", styles["Heading2"])]
+    if claim["fields"]:
+        story.append(make_table(
+            [["Field", "Value", "Confidence", "Review", "Evidence"]] + [
+                [f["label"], f.get("corrected_value") or f["display_value"],
+                 f"{f['confidence']:.0%}", f["status"],
+                 f"{f['evidence']['filename']} p.{f['evidence']['page']}: "
+                 f"{f['evidence']['snippet']}"]
+                for f in claim["fields"]],
+            [0.20, 0.18, 0.11, 0.13, 0.38],
+        ))
+    else:
+        story.append(para("No structured fields were extracted; human review is required.", body))
+
+    story += [Spacer(1, 14), Paragraph("Verification checklist", styles["Heading2"])]
+    story.append(make_table(
+        [["Check", "Status", "Severity", "Reason", "Review"]] + [
+            [c["title"], c["status"], c["severity"], c["reason"],
+             "resolved" if c.get("resolved") else "open"]
+            for c in claim["checks"]],
+        [0.25, 0.13, 0.11, 0.40, 0.11],
+    ))
+
     story += [Spacer(1, 14), Paragraph("Audit log", styles["Heading2"])]
-    for item in audit:
-        story.append(Paragraph(f"{item['created_at']} — {item['action']}: {item['details']}", styles["Normal"]))
-    doc.build(story)
+    if audit:
+        for item in audit:
+            story.append(para(f"{item['created_at']} - {item['action']}: {item['details']}", body))
+    else:
+        story.append(para("No reviewer actions recorded yet.", body))
+    story += [Spacer(1, 14), para(
+        "Synthetic/demo data only. Sensitive account, ID and certificate numbers are masked. "
+        "Tamper items are risk signals, not proof of fraud.", cell_small)]
+
+    def footer(canvas: Any, document: Any) -> None:
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#5b6b82"))
+        canvas.drawString(document.leftMargin, 10 * mm, "DocuClaim AI verification report")
+        canvas.drawRightString(A4[0] - document.rightMargin, 10 * mm,
+                               f"Page {document.page}")
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buffer.getvalue()
+

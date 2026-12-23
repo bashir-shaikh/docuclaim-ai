@@ -186,7 +186,8 @@ def evaluate_ocr() -> dict:
     return {
         "available": True,
         "engine": status["engine"],
-        "dataset": "7 synthetic image documents (3 clean renders, 3 degraded scans, 1 image-only scanned PDF)",
+        "dataset": (f"{doc_total} synthetic image documents ({len(SYNTHETIC_IMAGE_DOCS)} clean renders, "
+                    f"{len(SYNTHETIC_IMAGE_DOCS)} degraded scans, 1 image-only scanned PDF)"),
         "document_count": doc_total,
         "document_classification_accuracy": round(doc_correct / doc_total, 4),
         "field_extraction_accuracy": round(field_correct / field_total, 4),

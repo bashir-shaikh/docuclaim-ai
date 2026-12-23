@@ -19,29 +19,29 @@
     "false_negative": 0
   },
   "human_review_rate": 0.85,
-  "average_latency_ms": 2.14,
+  "average_latency_ms": 7.97,
   "ocr": {
     "available": true,
     "engine": "rapidocr_onnx",
-    "dataset": "7 synthetic image documents (3 clean renders, 3 degraded scans, 1 image-only scanned PDF)",
-    "document_count": 7,
+    "dataset": "9 synthetic image documents (4 clean renders, 4 degraded scans, 1 image-only scanned PDF)",
+    "document_count": 9,
     "document_classification_accuracy": 1.0,
     "field_extraction_accuracy": 1.0,
-    "field_checks": 28,
-    "mean_ocr_confidence": 0.9926,
-    "average_latency_ms_per_document": 598.8,
+    "field_checks": 40,
+    "mean_ocr_confidence": 0.9927,
+    "average_latency_ms_per_document": 581.5,
     "per_variant": {
       "clean": {
-        "documents": 3,
-        "classification_correct": 3,
-        "fields": 12,
-        "fields_correct": 12
+        "documents": 4,
+        "classification_correct": 4,
+        "fields": 18,
+        "fields_correct": 18
       },
       "degraded": {
-        "documents": 3,
-        "classification_correct": 3,
-        "fields": 12,
-        "fields_correct": 12
+        "documents": 4,
+        "classification_correct": 4,
+        "fields": 18,
+        "fields_correct": 18
       },
       "scanned_pdf": {
         "documents": 1,

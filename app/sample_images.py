@@ -65,6 +65,29 @@ SYNTHETIC_IMAGE_DOCS: list[dict] = [
             "bill_amount": "48500.00",
         },
     },
+    {
+        "id": "medical_certificate",
+        "filename": "medical-certificate-scan.png",
+        "title": "Disability Certificate",
+        "lines": [
+            "Certificate Holder: Aarav Sharma",
+            "Certificate Number: CERT20260001",
+            "Date of Issue: 2026-01-12",
+            "Issuing Authority: City Medical Board",
+            "Type of Disability: Locomotor",
+            "Disability Percentage: 40%",
+        ],
+        "expected_doc_type": "medical_certificate",
+        "expected_fields": {
+            "certificate_holder_name": "Aarav Sharma",
+            # Certificate numbers are stored/displayed masked.
+            "certificate_number": "CER••••001",
+            "certificate_issue_date": "2026-01-12",
+            "issuing_authority": "City Medical Board",
+            "disability_type": "Locomotor",
+            "disability_percentage": "40%",
+        },
+    },
 ]
 
 

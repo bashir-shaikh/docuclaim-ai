@@ -215,6 +215,12 @@ _LABEL_REPAIRS = {
     "GarageName": "Garage Name", "AccountHolder": "Account Holder",
     "AccountNumber": "Account Number", "IDNumber": "ID Number",
     "VehicleNumber": "Vehicle Number", "SumInsured": "Sum Insured",
+    "CertificateHolder": "Certificate Holder", "CertificateNumber": "Certificate Number",
+    "CertificateNo": "Certificate No", "DateOfIssue": "Date of Issue",
+    "IssuingAuthority": "Issuing Authority", "DisabilityPercentage": "Disability Percentage",
+    "PercentageOfDisability": "Percentage of Disability",
+    "TypeOfDisability": "Type of Disability", "MedicalBoard": "Medical Board",
+    "ValidUpto": "Valid Upto", "ValidUpTo": "Valid Upto",
 }
 
 

@@ -19,12 +19,13 @@ REQUIRED_GROUPS = [
     ("id_proof", ["id_proof"]),
     ("policy_copy", ["policy_copy"]),
     ("bill", ["hospital_bill", "garage_bill"]),
-    ("supporting_summary", ["discharge_summary", "repair_estimate"]),
+    ("supporting_summary", ["discharge_summary", "repair_estimate", "medical_certificate"]),
     ("bank_details", ["bank_details"]),
 ]
 GROUP_LABELS = {
     "claim_form": "Claim form", "id_proof": "ID proof", "policy_copy": "Policy copy",
-    "bill": "Hospital/garage bill", "supporting_summary": "Discharge summary / repair estimate",
+    "bill": "Hospital/garage bill",
+    "supporting_summary": "Discharge summary / repair estimate / medical certificate",
     "bank_details": "Bank details",
 }
 REQUIRED_FIELDS = {
@@ -35,6 +36,8 @@ REQUIRED_FIELDS = {
     "garage_bill": ["claimant_name", "bill_date", "bill_amount", "provider_name"],
     "discharge_summary": ["claimant_name", "admission_date", "discharge_date", "provider_name"],
     "repair_estimate": ["claimant_name", "estimated_amount", "provider_name"],
+    "medical_certificate": ["certificate_holder_name", "certificate_number",
+                            "certificate_issue_date", "issuing_authority"],
     "bank_details": ["claimant_name", "account_number"],
 }
 TAMPER_PHRASES = ["edited copy", "photocopy of photocopy", "font mismatch", "overwritten", "correction fluid", "altered amount"]
@@ -62,6 +65,45 @@ def _evidence(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "value": f["display_value"], "confidence": f["confidence"]} for f in fields]
 
 
+
+GENERIC_TITLES = {"", "uploaded claim folder", "upload", "uploaded documents",
+                  "claim folder", "document verification"}
+
+
+def _derive_title(title: str, documents: list[dict[str, Any]],
+                  fields: list[dict[str, Any]], checks: list[dict[str, Any]]) -> str:
+    """Keep a meaningful user/sample title; replace generic or misleading ones.
+
+    A check name such as "Policy expiry" is only a sensible folder title when
+    that check actually failed. Otherwise a single uploaded document is titled
+    after what it is (e.g. "Disability certificate verification"), and an
+    unclassified upload is honestly titled "Unknown document verification".
+    """
+    normalized = re.sub(r"\s+", " ", (title or "").strip().lower())
+    misleading_check_title = normalized in {"policy expiry", "id proof expiry", "certificate expiry"}
+    if misleading_check_title:
+        failed = {c["title"].lower() for c in checks if c["status"] == "fail"}
+        if normalized in failed and len(documents) > 1:
+            return title.strip()
+    elif normalized not in GENERIC_TITLES:
+        return title.strip()
+
+    if len(documents) == 1:
+        doc = documents[0]
+        if doc["doc_type"] == "medical_certificate":
+            signals = " ".join(doc.get("classification_signals", [])).lower()
+            if "disability" in signals:
+                return "Disability certificate verification"
+            return "Medical certificate verification"
+        if doc["doc_type"] == "unknown":
+            return "Unknown document verification"
+        return f"{doc['doc_type_label']} verification"
+
+    holder = next((f["value"] for f in fields
+                   if f["name"] in {"claimant_name", "certificate_holder_name"}), "")
+    return f"{holder} claim verification" if holder else "Claim document verification"
+
+
 def analyze_documents(raw_documents: list[RawDocument], title: str, source: str) -> dict[str, Any]:
     started = time.perf_counter()
     documents: list[dict[str, Any]] = []
@@ -69,7 +111,7 @@ def analyze_documents(raw_documents: list[RawDocument], title: str, source: str)
     for raw in raw_documents:
         doc_id = uuid.uuid4().hex[:12]
         doc_type, confidence, signals = classify_document(raw.text, raw.filename)
-        fields = extract_fields(raw, doc_id)
+        fields = extract_fields(raw, doc_id, doc_type)
         all_fields.extend(fields)
         documents.append({
             "id": doc_id, "filename": raw.filename, "doc_type": doc_type,
@@ -119,14 +161,14 @@ def analyze_documents(raw_documents: list[RawDocument], title: str, source: str)
     grouped = _field_map(all_fields)
 
     # Cross-document consistency.
-    names = grouped.get("claimant_name", [])
+    names = grouped.get("claimant_name", []) + grouped.get("certificate_holder_name", [])
     if len(names) >= 2:
         mismatch = any(not names_match(names[0]["value"], other["value"]) for other in names[1:])
         checks.append(_check("name_consistency", "Claimant name consistency",
                              "fail" if mismatch else "pass",
                              "Names differ across documents; reviewer must verify identity." if mismatch else "Names match across documents (middle-name omission allowed).",
                              "high" if mismatch else "low", _evidence(names)))
-    for field, category, title in [
+    for field, category, check_title in [
         ("date_of_birth", "dob_consistency", "Date of birth consistency"),
         ("policy_number", "policy_consistency", "Policy number consistency"),
         ("claim_number", "claim_number_consistency", "Claim number consistency"),
@@ -135,7 +177,7 @@ def analyze_documents(raw_documents: list[RawDocument], title: str, source: str)
         values = grouped.get(field, [])
         unique = {str(v["value"]).upper() for v in values}
         if len(values) >= 2:
-            checks.append(_check(category, title, "fail" if len(unique) > 1 else "pass",
+            checks.append(_check(category, check_title, "fail" if len(unique) > 1 else "pass",
                                  "Different values found across documents." if len(unique) > 1 else "Values match across documents.",
                                  "high" if len(unique) > 1 else "low", _evidence(values)))
 
@@ -171,11 +213,16 @@ def analyze_documents(raw_documents: list[RawDocument], title: str, source: str)
                              "low" if valid else "high", _evidence(grouped.get("admission_date", []) + grouped.get("discharge_date", []))))
 
     reference_date = incident or date.today()
-    for field, title in [("expiry_date", "ID proof expiry"), ("policy_end_date", "Policy expiry")]:
+    for field, check_title in [("expiry_date", None), ("policy_end_date", "Policy expiry")]:
         expiry = first_date(field)
         if expiry:
             expired = expiry < reference_date
-            checks.append(_check(f"{field}_check", title, "fail" if expired else "pass",
+            if check_title is None:
+                owner_types = {d["doc_type"] for d in documents
+                               if d["id"] in {f["document_id"] for f in grouped.get(field, [])}}
+                check_title = ("Certificate expiry" if "medical_certificate" in owner_types
+                               else "ID proof expiry")
+            checks.append(_check(f"{field}_check", check_title, "fail" if expired else "pass",
                                  f"Expired on {expiry.isoformat()} relative to claim reference date {reference_date.isoformat()}." if expired else f"Valid until {expiry.isoformat()}.",
                                  "high" if expired else "low", _evidence(grouped.get(field, []))))
 
@@ -235,7 +282,7 @@ def analyze_documents(raw_documents: list[RawDocument], title: str, source: str)
 
     return {
         "id": uuid.uuid4().hex[:16],
-        "title": title,
+        "title": _derive_title(title, documents, all_fields, checks),
         "source": source,
         "status": status,
         "readiness_score": readiness,

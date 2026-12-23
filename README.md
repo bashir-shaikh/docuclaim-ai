@@ -44,6 +44,7 @@ All sample people and numbers are fictional.
   - Garage bill
   - Discharge summary
   - Repair estimate
+  - Medical / disability certificate (supporting medical document)
   - Bank details
   - Unknown
 - Embedded-PDF text extraction with `pypdf`
@@ -56,6 +57,12 @@ All sample people and numbers are fictional.
   - Incident/admission/discharge/bill/policy/expiry dates
   - Claim, bill and estimated amounts
   - Hospital/garage, bank account last 4, ID last 4, vehicle number
+  - Certificate holder/patient, masked certificate number, issue date,
+    issuing authority/hospital/doctor, disability type and percentage when present
+- Explainable classification signals; a filename is only a weak hint and cannot
+  classify a document by itself without supporting document text
+- Sensible automatic titles for single-document uploads (for example,
+  "Disability certificate verification" or "Unknown document verification")
 - Missing document and missing field detection
 - Expired ID/policy checks
 - Duplicate file detection by SHA-256 hash
@@ -81,7 +88,7 @@ All sample people and numbers are fictional.
 - Dashboard with claim list, review queue, stats and evaluation metrics
 - Printable HTML report, downloadable PDF report and JSON export
 - Delete-claim retention control
-- Sensitive account/ID masking in UI, reports and stored field values
+- Sensitive account/ID/certificate-number masking in UI, reports and stored field values
 
 ## Architecture
 
@@ -199,19 +206,19 @@ Latest saved results are in [`docs/evaluation-results.json`](docs/evaluation-res
 | Missing-document precision / recall | 100% / 100% |
 | Inconsistency precision / recall | 100% / 100% |
 | Human-review rate | 85% |
-| Average analysis latency | ~2 ms per folder |
+| Average analysis latency | ~8 ms per folder |
 
 ### OCR evaluation
 
-Dataset: **7 synthetic image documents** — 3 clean renders, 3 degraded scans (rotated 1.5°, blurred, low-contrast, JPEG) and 1 image-only scanned PDF, generated locally by `app/sample_images.py` with fictional data.
+Dataset: **9 synthetic image documents** — 4 clean renders, 4 degraded scans (rotated 1.5°, blurred, low-contrast, JPEG) and 1 image-only scanned PDF, generated locally by `app/sample_images.py` with fictional data. The clean/degraded set includes a synthetic disability certificate.
 
 | OCR metric | Result |
 |---|---:|
 | Engine | RapidOCR PP-OCR on ONNX Runtime (local CPU) |
-| Document classification accuracy | 100% (7/7) |
-| Field extraction accuracy | 100% (28/28 field checks) |
-| Mean OCR line confidence | 99.1% |
-| Average latency | ~1144 ms per document (1-thread constrained settings) |
+| Document classification accuracy | 100% (9/9) |
+| Field extraction accuracy | 100% (40/40 field checks) |
+| Mean OCR line confidence | 99.3% |
+| Average latency | ~582 ms per document (1-thread constrained settings) |
 
 **Honest limitation:** all evaluation documents are synthetic and generated for this project (one font/layout family). The metrics prove the pipeline and regression behaviour; they do **not** prove real-world insurer accuracy, real scan/photo OCR quality, handwriting recognition or fraud-detection performance. Real deployment would need labelled documents from actual layouts, privacy review and human-labelled validation.
 
@@ -222,7 +229,7 @@ Dataset: **7 synthetic image documents** — 3 clean renders, 3 degraded scans (
 - Maximum 10 files and 5 MB per file by default
 - Extension and magic-byte validation
 - Safe display filenames; uploads are processed in memory and not written by user-supplied path
-- Account and ID numbers are masked; only last 4 digits are shown
+- Account and ID numbers are masked to last 4 digits; certificate numbers show only first/last 3 characters
 - Long digit sequences are masked in evidence snippets and text previews
 - Claim folders can be deleted with their audit log
 - Low-confidence and risky items go to human review

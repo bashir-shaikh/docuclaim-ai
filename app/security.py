@@ -2,7 +2,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-SENSITIVE_FIELDS = {"account_number", "id_number", "policy_number"}
+SENSITIVE_FIELDS = {"account_number", "id_number", "policy_number", "certificate_number"}
 
 def safe_filename(name: str) -> str:
     """Return a display-safe basename; uploaded files are never written by name."""
@@ -15,8 +15,9 @@ def mask_value(field: str, value: str) -> str:
     if field in {"account_number", "id_number"}:
         digits = re.sub(r"\D", "", value)
         return f"••••{digits[-4:]}" if len(digits) >= 4 else "••••"
-    if field == "policy_number" and len(value) > 6:
-        return f"{value[:3]}••••{value[-3:]}"
+    if field in {"policy_number", "certificate_number"}:
+        compact = re.sub(r"\s+", "", value)
+        return f"{compact[:3]}••••{compact[-3:]}" if len(compact) > 6 else "••••"
     return value
 
 def mask_text(text: str) -> str:
@@ -24,7 +25,18 @@ def mask_text(text: str) -> str:
     def repl(match: re.Match[str]) -> str:
         digits = re.sub(r"\D", "", match.group(0))
         return f"••••{digits[-4:]}" if len(digits) >= 4 else "••••"
-    return re.sub(r"(?<!\d)(?:\d[ -]?){8,}\d(?!\d)", repl, text)
+    text = re.sub(r"(?<!\d)(?:\d[ -]?){8,}\d(?!\d)", repl, text)
+    # Alphanumeric certificate/registration identifiers are not caught by the
+    # digit rule above; mask the value when it follows a known label.
+    def labelled_repl(match: re.Match[str]) -> str:
+        return f"{match.group(1)}{mask_value('certificate_number', match.group(2))}"
+
+    return re.sub(
+        r"(?i)\b((?:(?:certificate|registration|udid)\s+(?:number|no\.?|id)\s*[:\-]?\s*|certificate\s*[:\-]\s*))"
+        r"([A-Za-z0-9][A-Za-z0-9\-/]{5,})",
+        labelled_repl,
+        text,
+    )
 
 def validate_magic(filename: str, data: bytes) -> bool:
     ext = Path(filename).suffix.lower()
